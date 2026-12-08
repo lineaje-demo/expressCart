@@ -357,7 +357,6 @@ if(!config.secretSession || config.secretSession === ''){
     updateConfigLocal({ secretSession: randomString });
 }
 
-app.enable('trust proxy');
 app.use(helmet());
 app.set('port', process.env.PORT || 1111);
 app.use(logger('dev'));
@@ -370,7 +369,9 @@ app.use(session({
     cookie: {
         path: '/',
         httpOnly: true,
-        maxAge: 900000
+        maxAge: 900000,
+        secure: 'auto',
+        sameSite: 'lax'
     },
     store: store
 }));
