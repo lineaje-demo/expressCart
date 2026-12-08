@@ -59,7 +59,7 @@
     "mongodb": "^3.3.3",
     "mongodb-uri": "^0.9.7",
     "morgan": "^1.9.1",
-    "multer": "^1.4.2",
+    "multer": "1.4.5-lts.2-lineaje-02",
     "node-cron": "^2.0.3",
     "nodemailer": "6.10.1-lineaje-01",
     "numeral": "^2.0.6",
