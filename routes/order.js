@@ -202,6 +202,10 @@ router.post('/admin/order/create', async (req, res, next) => {
                 message: 'Order created successfully',
                 orderId
             });
+        })
+        .catch((ex) => {
+            console.log('Error indexing orders', ex);
+            res.status(400).json({ err: 'Your order declined. Please try again' });
         });
     }catch(ex){
         res.status(400).json({ err: 'Your order declined. Please try again' });
@@ -264,6 +268,20 @@ router.get('/admin/order/delete/:id', restrict, async(req, res) => {
             // redirect home
             req.session.message = 'Order successfully deleted';
             req.session.messageType = 'success';
+            res.redirect('/admin/orders');
+        })
+        .catch((ex) => {
+            console.log('Error indexing orders', ex);
+            if(req.apiAuthenticated){
+                res.status(400).json({
+                    message: 'Error deleting order'
+                });
+                return;
+            }
+
+            // redirect home
+            req.session.message = 'Error deleting order';
+            req.session.messageType = 'danger';
             res.redirect('/admin/orders');
         });
     }catch(ex){

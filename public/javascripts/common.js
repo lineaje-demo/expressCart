@@ -86,7 +86,10 @@ $(document).ready(function (){
         e.preventDefault();
         $.ajax({
             type: 'POST',
-            url: '/instore/checkout_action'
+            url: '/instore/checkout_action',
+            headers: {
+                'csrf-token': $('meta[name="csrfToken"]').attr('content')
+            }
         }).done((response) => {
             window.location = '/payment/' + response.paymentId;
         }).fail((response) => {

@@ -9,6 +9,7 @@ const path = require('path');
 const multer = require('multer');
 const mime = require('mime-type/with-db');
 const csrf = require('csurf');
+const rateLimit = require('express-rate-limit');
 const util = require('util');
 const stream = require('stream');
 const { validateJson } = require('../lib/schema');
@@ -37,6 +38,20 @@ const {
 const ObjectId = require('mongodb').ObjectID;
 const router = express.Router();
 const csrfProtection = csrf({ cookie: true });
+
+// Rate limit login attempts
+const loginLimiter = rateLimit({
+    windowMs: 300000, // 5 minutes
+    max: 5,
+    // Key on the account being targeted rather than req.ip: 'trust proxy' is
+    // enabled (app.js) so req.ip is attacker-controlled via X-Forwarded-For
+    keyGenerator: (req) => {
+        if(req.body && typeof req.body.email === 'string'){
+            return req.body.email.toLowerCase();
+        }
+        return 'unknown';
+    }
+});
 
 // Regex
 const emailRegex = /\S+@\S+\.\S+/;
@@ -90,19 +105,21 @@ router.get('/admin/login', async (req, res) => {
 });
 
 // login the user and check the password
-router.post('/admin/login_action', async (req, res) => {
+router.post('/admin/login_action', loginLimiter, async (req, res) => {
     const db = req.app.db;
 
     const user = await db.users.findOne({ userEmail: mongoSanitize(req.body.email) });
-    if(!user || user === null){
-        res.status(400).json({ message: 'A user with that email does not exist.' });
-        return;
-    }
 
-    // we have a user under that email so we compare the password
-    bcrypt.compare(req.body.password, user.userPassword)
+    // Compare against a dummy bcrypt hash when no user exists with the
+    // supplied email. This keeps the response message and the response time
+    // identical whether the email is registered or not, so the result of a
+    // login attempt does not reveal whether an account exists.
+    const userPassword = user ? user.userPassword : '$2a$10$Jv2IpuxnFQ738PLEIHjXtuwQdjNP4ZxnHWVrr.j8DX4J.GhpgJHYO';
+
+    // we compare the password against the users (or dummy) password hash
+    bcrypt.compare(req.body.password, userPassword)
         .then((result) => {
-            if(result){
+            if(user && result){
                 req.session.user = req.body.email;
                 req.session.usersName = user.usersName;
                 req.session.userId = user._id.toString();
@@ -110,7 +127,10 @@ router.post('/admin/login_action', async (req, res) => {
                 res.status(200).json({ message: 'Login successful' });
                 return;
             }
-            // password is not correct
+            // user not found or password is not correct
+            res.status(400).json({ message: 'Access denied. Check password and try again.' });
+        })
+        .catch((err) => {
             res.status(400).json({ message: 'Access denied. Check password and try again.' });
         });
 });
@@ -412,7 +432,7 @@ router.post('/admin/settings/page/delete', restrict, checkAccess, async (req, re
 });
 
 // new menu item
-router.post('/admin/settings/menu/new', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/new', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = newMenu(req);
     if(result === false){
         res.status(400).json({ message: 'Failed creating menu.' });
@@ -422,7 +442,7 @@ router.post('/admin/settings/menu/new', restrict, checkAccess, (req, res) => {
 });
 
 // update existing menu item
-router.post('/admin/settings/menu/update', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/update', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = updateMenu(req);
     if(result === false){
         res.status(400).json({ message: 'Failed updating menu.' });
@@ -432,7 +452,7 @@ router.post('/admin/settings/menu/update', restrict, checkAccess, (req, res) => 
 });
 
 // delete menu item
-router.post('/admin/settings/menu/delete', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/delete', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = deleteMenu(req, req.body.menuId);
     if(result === false){
         res.status(400).json({ message: 'Failed deleting menu.' });
@@ -442,7 +462,7 @@ router.post('/admin/settings/menu/delete', restrict, checkAccess, (req, res) => 
 });
 
 // We call this via a Ajax call to save the order from the sortable list
-router.post('/admin/settings/menu/saveOrder', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/saveOrder', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = orderMenu(req, res);
     if(result === false){
         res.status(400).json({ message: 'Failed saving menu order' });
