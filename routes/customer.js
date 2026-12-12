@@ -22,8 +22,14 @@ const apiLimiter = rateLimit({
     max: 5
 });
 
+// Wraps async route handlers so any throw/rejection is passed to the
+// Express error handler instead of becoming an unhandled promise rejection
+const asyncHandler = (fn) => (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+};
+
 // insert a customer
-router.post('/customer/create', async (req, res) => {
+router.post('/customer/create', apiLimiter, asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     const customerObj = {
@@ -58,39 +64,38 @@ router.post('/customer/create', async (req, res) => {
     // email is ok to be used.
     try{
         const newCustomer = await db.customers.insertOne(customerObj);
-        indexCustomers(req.app)
-        .then(() => {
-            // Return the new customer
-            const customerReturn = newCustomer.ops[0];
-            delete customerReturn.password;
+        await indexCustomers(req.app);
 
-            // Set the customer into the session
-            req.session.customerPresent = true;
-            req.session.customerId = customerReturn._id;
-            req.session.customerEmail = customerReturn.email;
-            req.session.customerCompany = customerReturn.company;
-            req.session.customerFirstname = customerReturn.firstName;
-            req.session.customerLastname = customerReturn.lastName;
-            req.session.customerAddress1 = customerReturn.address1;
-            req.session.customerAddress2 = customerReturn.address2;
-            req.session.customerCountry = customerReturn.country;
-            req.session.customerState = customerReturn.state;
-            req.session.customerPostcode = customerReturn.postcode;
-            req.session.customerPhone = customerReturn.phone;
-            req.session.orderComment = req.body.orderComment;
+        // Return the new customer
+        const customerReturn = newCustomer.ops[0];
+        delete customerReturn.password;
 
-            // Return customer oject
-            res.status(200).json(customerReturn);
-        });
+        // Set the customer into the session
+        req.session.customerPresent = true;
+        req.session.customerId = customerReturn._id;
+        req.session.customerEmail = customerReturn.email;
+        req.session.customerCompany = customerReturn.company;
+        req.session.customerFirstname = customerReturn.firstName;
+        req.session.customerLastname = customerReturn.lastName;
+        req.session.customerAddress1 = customerReturn.address1;
+        req.session.customerAddress2 = customerReturn.address2;
+        req.session.customerCountry = customerReturn.country;
+        req.session.customerState = customerReturn.state;
+        req.session.customerPostcode = customerReturn.postcode;
+        req.session.customerPhone = customerReturn.phone;
+        req.session.orderComment = req.body.orderComment;
+
+        // Return customer oject
+        res.status(200).json(customerReturn);
     }catch(ex){
         console.error(colors.red('Failed to insert customer: ', ex));
         res.status(400).json({
             message: 'Customer creation failed.'
         });
     }
-});
+}));
 
-router.post('/customer/save', async (req, res) => {
+router.post('/customer/save', asyncHandler(async (req, res) => {
     const customerObj = {
         email: req.body.email,
         company: req.body.company,
@@ -125,10 +130,10 @@ router.post('/customer/save', async (req, res) => {
     req.session.orderComment = req.body.orderComment;
 
     res.status(200).json(customerObj);
-});
+}));
 
 // Get customer orders
-router.get('/customer/account', async (req, res) => {
+router.get('/customer/account', asyncHandler(async (req, res) => {
     const db = req.app.db;
     const config = req.app.config;
 
@@ -152,10 +157,10 @@ router.get('/customer/account', async (req, res) => {
         config: req.app.config,
         helpers: req.handlebars.helpers
     });
-});
+}));
 
 // Update a customer
-router.post('/customer/update', async (req, res) => {
+router.post('/customer/update', asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     if(!req.session.customerPresent){
@@ -164,16 +169,16 @@ router.post('/customer/update', async (req, res) => {
     }
 
     const customerObj = {
-        company: req.body.company,
-        email: req.body.email,
-        firstName: req.body.firstName,
-        lastName: req.body.lastName,
-        address1: req.body.address1,
-        address2: req.body.address2,
-        country: req.body.country,
-        state: req.body.state,
-        postcode: req.body.postcode,
-        phone: req.body.phone
+        company: sanitize(req.body.company),
+        email: sanitize(req.body.email),
+        firstName: sanitize(req.body.firstName),
+        lastName: sanitize(req.body.lastName),
+        address1: sanitize(req.body.address1),
+        address2: sanitize(req.body.address2),
+        country: sanitize(req.body.country),
+        state: sanitize(req.body.state),
+        postcode: sanitize(req.body.postcode),
+        phone: sanitize(req.body.phone)
     };
 
     const schemaResult = validateJson('editCustomer', customerObj);
@@ -199,44 +204,43 @@ router.post('/customer/update', async (req, res) => {
                 $set: customerObj
             }, { multi: false, returnOriginal: false }
         );
-        indexCustomers(req.app)
-        .then(() => {
-            // Set the customer into the session
-            req.session.customerEmail = customerObj.email;
-            req.session.customerCompany = customerObj.company;
-            req.session.customerFirstname = customerObj.firstName;
-            req.session.customerLastname = customerObj.lastName;
-            req.session.customerAddress1 = customerObj.address1;
-            req.session.customerAddress2 = customerObj.address2;
-            req.session.customerCountry = customerObj.country;
-            req.session.customerState = customerObj.state;
-            req.session.customerPostcode = customerObj.postcode;
-            req.session.customerPhone = customerObj.phone;
-            req.session.orderComment = req.body.orderComment;
+        await indexCustomers(req.app);
 
-            res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
-        });
+        // Set the customer into the session
+        req.session.customerEmail = customerObj.email;
+        req.session.customerCompany = customerObj.company;
+        req.session.customerFirstname = customerObj.firstName;
+        req.session.customerLastname = customerObj.lastName;
+        req.session.customerAddress1 = customerObj.address1;
+        req.session.customerAddress2 = customerObj.address2;
+        req.session.customerCountry = customerObj.country;
+        req.session.customerState = customerObj.state;
+        req.session.customerPostcode = customerObj.postcode;
+        req.session.customerPhone = customerObj.phone;
+        req.session.orderComment = req.body.orderComment;
+
+        res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
     }catch(ex){
         console.error(colors.red(`Failed updating customer: ${ex}`));
         res.status(400).json({ message: 'Failed to update customer' });
     }
-});
+}));
 
 // Update a customer
-router.post('/admin/customer/update', restrict, async (req, res) => {
+router.post('/admin/customer/update', restrict, asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     const customerObj = {
-        company: req.body.company,
-        email: req.body.email,
-        firstName: req.body.firstName,
-        lastName: req.body.lastName,
-        address1: req.body.address1,
-        address2: req.body.address2,
-        country: req.body.country,
-        state: req.body.state,
-        postcode: req.body.postcode,
-        phone: req.body.phone
+        company: sanitize(req.body.company),
+        email: sanitize(req.body.email),
+        firstName: sanitize(req.body.firstName),
+        lastName: sanitize(req.body.lastName),
+        address1: sanitize(req.body.address1),
+        address2: sanitize(req.body.address2),
+        country: sanitize(req.body.country),
+        state: sanitize(req.body.state),
+        postcode: sanitize(req.body.postcode),
+        phone: sanitize(req.body.phone)
     };
 
     // Handle optional values
@@ -265,20 +269,19 @@ router.post('/admin/customer/update', restrict, async (req, res) => {
                 $set: customerObj
             }, { multi: false, returnOriginal: false }
         );
-        indexCustomers(req.app)
-        .then(() => {
-            const returnCustomer = updatedCustomer.value;
-            delete returnCustomer.password;
-            res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
-        });
+        await indexCustomers(req.app);
+
+        const returnCustomer = updatedCustomer.value;
+        delete returnCustomer.password;
+        res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
     }catch(ex){
         console.error(colors.red(`Failed updating customer: ${ex}`));
         res.status(400).json({ message: 'Failed to update customer' });
     }
-});
+}));
 
 // Delete a customer
-router.delete('/admin/customer', restrict, async (req, res) => {
+router.delete('/admin/customer', restrict, asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     // check for existing customer
@@ -292,18 +295,16 @@ router.delete('/admin/customer', restrict, async (req, res) => {
     // Update customer
     try{
         await db.customers.deleteOne({ _id: getId(req.body.customerId) });
-        indexCustomers(req.app)
-        .then(() => {
-            res.status(200).json({ message: 'Customer deleted' });
-        });
+        await indexCustomers(req.app);
+        res.status(200).json({ message: 'Customer deleted' });
     }catch(ex){
         console.error(colors.red(`Failed deleting customer: ${ex}`));
         res.status(400).json({ message: 'Failed to delete customer' });
     }
-});
+}));
 
 // render the customer view
-router.get('/admin/customer/view/:id?', restrict, async (req, res) => {
+router.get('/admin/customer/view/:id?', restrict, asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     const customer = await db.customers.findOne({ _id: getId(req.params.id) });
@@ -335,10 +336,10 @@ router.get('/admin/customer/view/:id?', restrict, async (req, res) => {
         editor: true,
         helpers: req.handlebars.helpers
     });
-});
+}));
 
 // customers list
-router.get('/admin/customers', restrict, async (req, res) => {
+router.get('/admin/customers', restrict, asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     const customers = await db.customers.find({}).limit(20).sort({ created: -1 }).toArray();
@@ -358,10 +359,10 @@ router.get('/admin/customers', restrict, async (req, res) => {
         messageType: clearSessionValue(req.session, 'messageType'),
         config: req.app.config
     });
-});
+}));
 
 // Filtered customers list
-router.get('/admin/customers/filter/:search', restrict, async (req, res, next) => {
+router.get('/admin/customers/filter/:search', restrict, asyncHandler(async (req, res, next) => {
     const db = req.app.db;
     const searchTerm = req.params.search;
     const customersIndex = req.app.customersIndex;
@@ -392,9 +393,9 @@ router.get('/admin/customers/filter/:search', restrict, async (req, res, next) =
         messageType: clearSessionValue(req.session, 'messageType'),
         helpers: req.handlebars.helpers
     });
-});
+}));
 
-router.post('/admin/customer/lookup', restrict, async (req, res, next) => {
+router.post('/admin/customer/lookup', restrict, asyncHandler(async (req, res, next) => {
     const db = req.app.db;
     const customerEmail = req.body.customerEmail;
 
@@ -423,9 +424,9 @@ router.post('/admin/customer/lookup', restrict, async (req, res, next) => {
     return res.status(400).json({
         message: 'No customers found'
     });
-});
+}));
 
-router.get('/customer/login', async (req, res, next) => {
+router.get('/customer/login', asyncHandler(async (req, res, next) => {
     const config = req.app.config;
 
     res.render(`${config.themeViews}customer-login`, {
@@ -436,10 +437,10 @@ router.get('/customer/login', async (req, res, next) => {
         messageType: clearSessionValue(req.session, 'messageType'),
         helpers: req.handlebars.helpers
     });
-});
+}));
 
 // login the customer and check the password
-router.post('/customer/login_action', async (req, res) => {
+router.post('/customer/login_action', asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     const customer = await db.customers.findOne({ email: mongoSanitize(req.body.loginEmail) });
@@ -485,7 +486,7 @@ router.post('/customer/login_action', async (req, res) => {
             message: 'Access denied. Check password and try again.'
         });
     });
-});
+}));
 
 // customer forgotten password
 router.get('/customer/forgotten', (req, res) => {
@@ -502,7 +503,7 @@ router.get('/customer/forgotten', (req, res) => {
 });
 
 // forgotten password
-router.post('/customer/forgotten_action', apiLimiter, async (req, res) => {
+router.post('/customer/forgotten_action', apiLimiter, asyncHandler(async (req, res) => {
     const db = req.app.db;
     const config = req.app.config;
     const passwordToken = randtoken.generate(30);
@@ -540,10 +541,10 @@ router.post('/customer/forgotten_action', apiLimiter, async (req, res) => {
             message: 'Password reset failed.'
         });
     }
-});
+}));
 
 // reset password form
-router.get('/customer/reset/:token', async (req, res) => {
+router.get('/customer/reset/:token', asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     // Find the customer using the token
@@ -566,10 +567,10 @@ router.get('/customer/reset/:token', async (req, res) => {
         show_footer: 'show_footer',
         helpers: req.handlebars.helpers
     });
-});
+}));
 
 // reset password action
-router.post('/customer/reset/:token', async (req, res) => {
+router.post('/customer/reset/:token', asyncHandler(async (req, res) => {
     const db = req.app.db;
 
     // get the customer
@@ -601,7 +602,7 @@ router.post('/customer/reset/:token', async (req, res) => {
         req.session.message_type = 'danger';
         return res.redirect('/forgot');
     }
-});
+}));
 
 // logout the customer
 router.post('/customer/check', (req, res) => {
