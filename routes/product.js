@@ -142,6 +142,10 @@ router.post('/admin/product/insert', restrict, checkAccess, async (req, res) => 
                 message: 'New product successfully created',
                 productId: newId
             });
+        })
+        .catch((ex) => {
+            console.log(colors.red(`Error indexing products: ${ex}`));
+            res.status(400).json({ message: 'Error inserting document' });
         });
     }catch(ex){
         console.log(colors.red(`Error inserting document: ${ex}`));
@@ -366,6 +370,10 @@ router.post('/admin/product/update', restrict, checkAccess, async (req, res) => 
         indexProducts(req.app)
         .then(() => {
             res.status(200).json({ message: 'Successfully saved', product: productDoc });
+        })
+        .catch((ex) => {
+            console.log(colors.red(`Error indexing products: ${ex}`));
+            res.status(400).json({ message: 'Failed to save. Please try again' });
         });
     }catch(ex){
         res.status(400).json({ message: 'Failed to save. Please try again' });
@@ -393,6 +401,10 @@ router.post('/admin/product/delete', restrict, checkAccess, async (req, res) => 
         indexProducts(req.app)
         .then(() => {
             res.status(200).json({ message: 'Product successfully deleted' });
+        })
+        .catch((ex) => {
+            console.log(colors.red(`Error indexing products: ${ex}`));
+            res.status(400).json({ message: 'Failed to delete product' });
         });
     });
 });

@@ -22,6 +22,23 @@ const apiLimiter = rateLimit({
     max: 5
 });
 
+// Limit login attempts to protect customer accounts against brute force
+// attacks. Attempts are limited per source IP and per targeted account
+// (the account key cannot be reset by spoofing X-Forwarded-For). Only
+// failed attempts are counted so legitimate customers who log in
+// successfully are not locked out.
+const loginLimiter = rateLimit({
+    windowMs: 300000, // 5 minutes
+    max: 5, // limit each IP to 5 failed login attempts per windowMs
+    skipSuccessfulRequests: true
+});
+const loginAccountLimiter = rateLimit({
+    windowMs: 300000, // 5 minutes
+    max: 5, // limit each account to 5 failed login attempts per windowMs
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `login_${req.body.loginEmail || req.ip}`
+});
+
 // insert a customer
 router.post('/customer/create', async (req, res) => {
     const db = req.app.db;
@@ -47,8 +64,8 @@ router.post('/customer/create', async (req, res) => {
         return;
     }
 
-    // check for existing customer
-    const customer = await db.customers.findOne({ email: req.body.email });
+    // check for existing customer using the sanitized (canonical) email which will be persisted
+    const customer = await db.customers.findOne({ email: customerObj.email });
     if(customer){
         res.status(400).json({
             message: 'A customer already exists with that email address'
@@ -81,6 +98,12 @@ router.post('/customer/create', async (req, res) => {
 
             // Return customer oject
             res.status(200).json(customerReturn);
+        })
+        .catch((ex) => {
+            console.error(colors.red(`Failed to index customer: ${ex}`));
+            res.status(400).json({
+                message: 'Customer creation failed.'
+            });
         });
     }catch(ex){
         console.error(colors.red('Failed to insert customer: ', ex));
@@ -215,6 +238,10 @@ router.post('/customer/update', async (req, res) => {
             req.session.orderComment = req.body.orderComment;
 
             res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
+        })
+        .catch((ex) => {
+            console.error(colors.red(`Failed to index customer: ${ex}`));
+            res.status(400).json({ message: 'Failed to update customer' });
         });
     }catch(ex){
         console.error(colors.red(`Failed updating customer: ${ex}`));
@@ -270,6 +297,10 @@ router.post('/admin/customer/update', restrict, async (req, res) => {
             const returnCustomer = updatedCustomer.value;
             delete returnCustomer.password;
             res.status(200).json({ message: 'Customer updated', customer: updatedCustomer.value });
+        })
+        .catch((ex) => {
+            console.error(colors.red(`Failed to index customer: ${ex}`));
+            res.status(400).json({ message: 'Failed to update customer' });
         });
     }catch(ex){
         console.error(colors.red(`Failed updating customer: ${ex}`));
@@ -295,6 +326,10 @@ router.delete('/admin/customer', restrict, async (req, res) => {
         indexCustomers(req.app)
         .then(() => {
             res.status(200).json({ message: 'Customer deleted' });
+        })
+        .catch((ex) => {
+            console.error(colors.red(`Failed to index customer: ${ex}`));
+            res.status(400).json({ message: 'Failed to delete customer' });
         });
     }catch(ex){
         console.error(colors.red(`Failed deleting customer: ${ex}`));
@@ -398,6 +433,14 @@ router.post('/admin/customer/lookup', restrict, async (req, res, next) => {
     const db = req.app.db;
     const customerEmail = req.body.customerEmail;
 
+    // Only lookup a customer by an exact email string. Rejecting objects
+    // prevents MongoDB operator injection (eg: { $ne: '' }) in the selector.
+    if(typeof customerEmail !== 'string'){
+        return res.status(400).json({
+            message: 'No customers found'
+        });
+    }
+
     // Search for a customer
     const customer = await db.customers.findOne({ email: customerEmail });
 
@@ -439,22 +482,22 @@ router.get('/customer/login', async (req, res, next) => {
 });
 
 // login the customer and check the password
-router.post('/customer/login_action', async (req, res) => {
+router.post('/customer/login_action', loginLimiter, loginAccountLimiter, async (req, res) => {
     const db = req.app.db;
 
     const customer = await db.customers.findOne({ email: mongoSanitize(req.body.loginEmail) });
-    // check if customer exists with that email
-    if(customer === undefined || customer === null){
-        res.status(400).json({
-            message: 'A customer with that email does not exist.'
-        });
-        return;
-    }
-    // we have a customer under that email so we compare the password
-    bcrypt.compare(req.body.loginPassword, customer.password)
+
+    // Compare against a dummy bcrypt hash when no customer exists with the
+    // supplied email. This keeps the response message and the response time
+    // identical whether the email is registered or not, so the result of a
+    // login attempt does not reveal whether an account exists.
+    const passwordHash = customer ? customer.password : '$2a$10$Jv2IpuxnFQ738PLEIHjXtuwQdjNP4ZxnHWVrr.j8DX4J.GhpgJHYO';
+
+    // we compare the password against the customers (or dummy) password hash
+    bcrypt.compare(req.body.loginPassword, passwordHash)
     .then((result) => {
-        if(!result){
-            // password is not correct
+        if(!customer || !result){
+            // customer not found or password is not correct
             res.status(400).json({
                 message: 'Access denied. Check password and try again.'
             });
@@ -474,6 +517,11 @@ router.post('/customer/login_action', async (req, res) => {
         req.session.customerState = customer.state;
         req.session.customerPostcode = customer.postcode;
         req.session.customerPhone = customer.phone;
+
+        // Remove sensitive data from the customer object before returning it
+        delete customer.password;
+        delete customer.resetToken;
+        delete customer.resetTokenExpiry;
 
         res.status(200).json({
             message: 'Successfully logged in',
@@ -508,7 +556,7 @@ router.post('/customer/forgotten_action', apiLimiter, async (req, res) => {
     const passwordToken = randtoken.generate(30);
 
     // find the user
-    const customer = await db.customers.findOne({ email: req.body.email });
+    const customer = await db.customers.findOne({ email: mongoSanitize(req.body.email) });
     try{
         if(!customer){
             // if don't have an email on file, silently fail
@@ -518,7 +566,7 @@ router.post('/customer/forgotten_action', apiLimiter, async (req, res) => {
             return;
         }
         const tokenExpiry = Date.now() + 3600000;
-        await db.customers.updateOne({ email: req.body.email }, { $set: { resetToken: passwordToken, resetTokenExpiry: tokenExpiry } }, { multi: false });
+        await db.customers.updateOne({ email: mongoSanitize(req.body.email) }, { $set: { resetToken: passwordToken, resetTokenExpiry: tokenExpiry } }, { multi: false });
         // send forgotten password email
         const mailOpts = {
             to: req.body.email,

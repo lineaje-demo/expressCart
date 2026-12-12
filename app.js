@@ -308,8 +308,9 @@ handlebars = handlebars.create({
             return options.inverse(this);
         },
         fixTags: (html) => {
-            html = html.replace(/&gt;/g, '>');
-            html = html.replace(/&lt;/g, '<');
+            // Description HTML is sanitized on write (cleanHtml). Entity-encoded
+            // markup must remain encoded here: decoding it would turn the inert,
+            // sanitizer-approved text into live markup in the triple-stash output.
             return html;
         },
         timeAgo: (date) => {
@@ -370,7 +371,12 @@ app.use(session({
     cookie: {
         path: '/',
         httpOnly: true,
-        maxAge: 900000
+        maxAge: 900000,
+        // Only ever send the session cookie over HTTPS. express-session
+        // refuses to emit a secure cookie on an insecure request, so the
+        // session ID can no longer travel over cleartext HTTP. Tests run
+        // over plain HTTP, so keep the previous behaviour there.
+        secure: process.env.NODE_ENV !== 'test'
     },
     store: store
 }));
@@ -389,8 +395,31 @@ app.use(i18n.init);
 
 // serving static content
 app.use(express.static(path.join(__dirname, 'public')));
+// The theme directories mix public assets (css/js) with the server-side
+// .hbs templates. Refuse to serve template source over HTTP so only the
+// assets are exposed.
+app.use((req, res, next) => {
+    let pathname = req.path;
+    try{
+        // send decodes the URL before hitting the disk, so decode here
+        // too or encoded extensions (e.g. %2Ehbs) would slip past
+        pathname = decodeURIComponent(pathname);
+    }catch(err){
+        // Malformed encoding: leave as-is, send() rejects it with a 400
+    }
+    if(path.extname(pathname).toLowerCase() === '.hbs'){
+        const err = new Error('Not Found');
+        err.status = 404;
+        next(err);
+        return;
+    }
+    next();
+});
 app.use(express.static(path.join(__dirname, 'views', 'themes')));
-app.use(express.static(path.join(__dirname, 'node_modules', 'feather-icons')));
+// Only the dist assets are needed client-side (the feather helper
+// references /dist/feather-sprite.svg). Mounting the package root also
+// exposed package.json, README.md and LICENSE.
+app.use('/dist', express.static(path.join(__dirname, 'node_modules', 'feather-icons', 'dist')));
 
 // Make stuff accessible to our router
 app.use((req, res, next) => {

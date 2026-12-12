@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const colors = require('colors');
+const csrf = require('csurf');
 const stripHtml = require('string-strip-html');
 const moment = require('moment');
 const fs = require('fs');
@@ -39,6 +40,7 @@ const {
     setupVerifone
 } = require('../lib/payment-common.js');
 const countryList = getCountryList();
+const csrfProtection = csrf({ cookie: true });
 
 // Google products
 router.get('/googleproducts.xml', async (req, res, next) => {
@@ -258,7 +260,7 @@ router.get('/checkout/cartdata', (req, res) => {
     });
 });
 
-router.get('/checkout/payment', async (req, res) => {
+router.get('/checkout/payment', csrfProtection, async (req, res) => {
     const config = req.app.config;
 
     // if there is no items in the cart then render a failure
@@ -288,6 +290,7 @@ router.get('/checkout/payment', async (req, res) => {
         title: 'Checkout - Payment',
         config: req.app.config,
         paymentConfig: getPaymentConfig(),
+        csrfToken: req.csrfToken(),
         verifone,
         session: req.session,
         paymentPage: true,
@@ -349,8 +352,8 @@ router.post('/checkout/adddiscountcode', async (req, res) => {
         return;
     }
 
-    // Check defined or null
-    if(!req.body.discountCode || req.body.discountCode === ''){
+    // Check defined, a string and not null
+    if(!req.body.discountCode || typeof req.body.discountCode !== 'string' || req.body.discountCode === ''){
         res.status(400).json({
             message: 'Discount code is invalid or expired'
         });
@@ -555,10 +558,20 @@ router.post('/product/updatecart', async (req, res, next) => {
         return;
     }
 
-    // Calculate the quantity to update
-    let productQuantity = cartItem.quantity ? cartItem.quantity : 1;
-    if(typeof productQuantity === 'string'){
-        productQuantity = parseInt(productQuantity);
+    // Check the supplied cartId is an own key of the cart. This avoids
+    // prototype keys (eg: "__proto__") resolving to inherited properties
+    // and mutating Object.prototype instead of a real cart item.
+    if(typeof cartItem.cartId !== 'string' || !Object.prototype.hasOwnProperty.call(req.session.cart, cartItem.cartId)){
+        res.status(400).json({ message: 'There was an error updating the cart', totalCartItems: Object.keys(req.session.cart).length });
+        return;
+    }
+
+    // Calculate the quantity to update. Coerce to an integer and reject
+    // anything that is not a valid number (eg: NaN, objects, booleans).
+    const productQuantity = cartItem.quantity ? parseInt(cartItem.quantity) : 1;
+    if(isNaN(productQuantity)){
+        res.status(400).json({ message: 'There was an error updating the cart. Quantity is not a valid number.', totalCartItems: Object.keys(req.session.cart).length });
+        return;
     }
 
     if(productQuantity === 0){
@@ -571,12 +584,6 @@ router.post('/product/updatecart', async (req, res, next) => {
     // Don't allow negative quantity
     if(productQuantity < 1){
         res.status(400).json({ message: 'There was an error updating the cart. Cannot update a negative quantity.', totalCartItems: Object.keys(req.session.cart).length });
-        return;
-    }
-
-    // Check for a cart
-    if(!req.session.cart[cartItem.cartId]){
-        res.status(400).json({ message: 'There was an error updating the cart', totalCartItems: Object.keys(req.session.cart).length });
         return;
     }
 
@@ -660,8 +667,9 @@ router.post('/product/updatecart', async (req, res, next) => {
 router.post('/product/removefromcart', async (req, res, next) => {
     const db = req.app.db;
 
-    // Check for item in cart
-    if(!req.session.cart[req.body.cartId]){
+    // Check for item in cart (own properties only, so prototype keys such
+    // as "__proto__" cannot pass this check)
+    if(!req.session.cart || !Object.prototype.hasOwnProperty.call(req.session.cart, req.body.cartId)){
         return res.status(400).json({ message: 'Product not found in cart' });
     }
 
