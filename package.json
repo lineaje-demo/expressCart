@@ -55,7 +55,7 @@
     "mime-db": "^1.43.0",
     "mime-type": "^3.0.7",
     "mkdirp": "^0.5.5",
-    "moment": "^2.24.0",
+    "moment": "2.31.0",
     "mongodb": "3.7.4",
     "mongodb-uri": "^0.9.7",
     "morgan": "^1.9.1",
