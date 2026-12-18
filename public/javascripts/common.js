@@ -113,8 +113,7 @@ $(document).ready(function (){
                             type: 'POST',
                             url: '/adyen/checkout_action',
                             data: {
-                                paymentCode: result.resultCode,
-                                paymentId: component._id
+                                sessionResult: result.sessionResult
                             }
                         }).done((response) => {
                             window.location = '/payment/' + response.paymentId;

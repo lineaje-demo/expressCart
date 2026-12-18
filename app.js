@@ -308,8 +308,12 @@ handlebars = handlebars.create({
             return options.inverse(this);
         },
         fixTags: (html) => {
-            html = html.replace(/&gt;/g, '>');
-            html = html.replace(/&lt;/g, '<');
+            // Descriptions are sanitized with sanitize-html (cleanHtml) when
+            // stored. Entities must stay encoded: decoding &lt;/&gt; here and
+            // returning the result raw would reactivate stored markup (XSS).
+            if(!html){
+                return '';
+            }
             return html;
         },
         timeAgo: (date) => {
@@ -361,8 +365,13 @@ app.enable('trust proxy');
 app.use(helmet());
 app.set('port', process.env.PORT || 1111);
 app.use(logger('dev'));
-app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser(config.secretCookie));
+
+// Init the translation module before any middleware that can raise an
+// error (body parsers, session store) so the error views can always render
+app.use(i18n.init);
+
+app.use(express.urlencoded({ extended: false }));
 app.use(session({
     resave: true,
     saveUninitialized: true,
@@ -370,7 +379,9 @@ app.use(session({
     cookie: {
         path: '/',
         httpOnly: true,
-        maxAge: 900000
+        maxAge: 900000,
+        secure: 'auto',
+        sameSite: 'lax'
     },
     store: store
 }));
@@ -383,9 +394,6 @@ app.use(express.json({
         }
     }
 }));
-
-// Set locales from session
-app.use(i18n.init);
 
 // serving static content
 app.use(express.static(path.join(__dirname, 'public')));
@@ -442,6 +450,16 @@ if(app.get('env') === 'development'){
             message: err.message,
             error: err,
             helpers: handlebars.helpers
+        }, (renderErr, html) => {
+            if(renderErr){
+                // The error view itself failed to render. Respond with a
+                // plain message instead of delegating to Express's final
+                // handler, which discloses stack traces to the client.
+                console.error(colors.red(renderErr.stack));
+                res.type('text/plain').send(err.message);
+                return;
+            }
+            res.send(html);
         });
     });
 }
@@ -459,6 +477,16 @@ app.use((err, req, res, next) => {
         message: err.message,
         error: {},
         helpers: handlebars.helpers
+    }, (renderErr, html) => {
+        if(renderErr){
+            // The error view itself failed to render. Respond with a plain
+            // message instead of delegating to Express's final handler,
+            // which discloses stack traces to the client.
+            console.error(colors.red(renderErr.stack));
+            res.type('text/plain').send(err.message);
+            return;
+        }
+        res.send(html);
     });
 });
 
