@@ -3,7 +3,8 @@ const { restrict } = require('../lib/auth');
 const ObjectId = require('mongodb').ObjectID;
 const {
     getId,
-    clearSessionValue
+    clearSessionValue,
+    searchIndex
 } = require('../lib/common');
 const { paginateData } = require('../lib/paginate');
 const router = express.Router();
@@ -39,7 +40,7 @@ router.get('/admin/transactions/filter/:search', restrict, async (req, res, next
     const transactionsIndex = req.app.transactionsIndex;
 
     const lunrIdArray = [];
-    transactionsIndex.search(searchTerm).forEach((id) => {
+    searchIndex(transactionsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 

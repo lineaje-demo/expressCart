@@ -7,7 +7,8 @@ const {
     convertBool,
     checkboxBool,
     safeParseInt,
-    getImages
+    getImages,
+    searchIndex
 } = require('../lib/common');
 const { indexProducts } = require('../lib/indexing');
 const { validateJson } = require('../lib/schema');
@@ -49,7 +50,7 @@ router.get('/admin/products/filter/:search', restrict, async (req, res, next) =>
     const productsIndex = req.app.productsIndex;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    searchIndex(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 

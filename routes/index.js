@@ -13,7 +13,8 @@ const {
     clearSessionValue,
     getImages,
     addSitemapProducts,
-    getCountryList
+    getCountryList,
+    searchIndex
 } = require('../lib/common');
 const {
     getSort,
@@ -943,7 +944,7 @@ router.get('/search/:searchTerm/:pageNum?', (req, res) => {
     const numberProducts = config.productsPerPage ? config.productsPerPage : 6;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    searchIndex(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
@@ -996,7 +997,7 @@ router.get('/category/:cat/:pageNum?', (req, res) => {
     const numberProducts = config.productsPerPage ? config.productsPerPage : 6;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    searchIndex(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
