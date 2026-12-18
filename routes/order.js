@@ -6,7 +6,8 @@ const {
     sendEmail,
     getEmailTemplate,
     clearCustomer,
-    sanitize
+    sanitize,
+    searchIndex
 } = require('../lib/common');
 const {
     paginateData
@@ -130,6 +131,7 @@ router.post('/admin/order/create', async (req, res, next) => {
         res.status(400).json({
             message: 'The cart is empty. You will need to add items to the cart first.'
         });
+        return;
     }
 
     const orderDoc = {
@@ -215,7 +217,7 @@ router.get('/admin/orders/filter/:search', restrict, async (req, res, next) => {
     const ordersIndex = req.app.ordersIndex;
 
     const lunrIdArray = [];
-    ordersIndex.search(searchTerm).forEach((id) => {
+    searchIndex(ordersIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
