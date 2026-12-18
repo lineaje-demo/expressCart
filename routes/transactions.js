@@ -1,6 +1,5 @@
 const express = require('express');
 const { restrict } = require('../lib/auth');
-const ObjectId = require('mongodb').ObjectID;
 const {
     getId,
     clearSessionValue
@@ -39,7 +38,7 @@ router.get('/admin/transactions/filter/:search', restrict, async (req, res, next
     const transactionsIndex = req.app.transactionsIndex;
 
     const lunrIdArray = [];
-    transactionsIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(transactionsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
@@ -69,7 +68,7 @@ router.get('/admin/transaction/:id', restrict, async (req, res, next) => {
     const db = req.app.db;
 
     // we search on the lunr indexes
-    const transaction = await db.transactions.findOne({ _id: ObjectId(req.params.id) });
+    const transaction = await db.transactions.findOne({ _id: getId(req.params.id) });
 
     if(req.apiAuthenticated){
         res.status(200).json(transaction);

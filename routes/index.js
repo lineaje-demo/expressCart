@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const colors = require('colors');
-const stripHtml = require('string-strip-html');
 const moment = require('moment');
 const fs = require('fs');
 const path = require('path');
@@ -9,11 +8,13 @@ const _ = require('lodash');
 const ObjectId = require('mongodb').ObjectID;
 const {
     getId,
+    mongoSanitize,
     hooker,
     clearSessionValue,
     getImages,
     addSitemapProducts,
-    getCountryList
+    getCountryList,
+    sanitize
 } = require('../lib/common');
 const {
     getSort,
@@ -151,10 +152,6 @@ router.get('/payment/:orderId', async (req, res, next) => {
         showFooter: 'showFooter',
         menu: sortMenu(await getMenu(db))
     });
-});
-
-router.get('/emptycart', async (req, res, next) => {
-    emptyCart(req, res, '');
 });
 
 router.get('/checkout/information', async (req, res, next) => {
@@ -349,8 +346,10 @@ router.post('/checkout/adddiscountcode', async (req, res) => {
         return;
     }
 
-    // Check defined or null
-    if(!req.body.discountCode || req.body.discountCode === ''){
+    // Check defined or null. Discount codes are stored as plain strings, so
+    // reject any non-string value (eg: an object carrying Mongo query
+    // operators) before it can reach the database query.
+    if(!req.body.discountCode || typeof req.body.discountCode !== 'string' || req.body.discountCode === ''){
         res.status(400).json({
             message: 'Discount code is invalid or expired'
         });
@@ -358,7 +357,7 @@ router.post('/checkout/adddiscountcode', async (req, res) => {
     }
 
     // Validate discount code
-    const discount = await db.discounts.findOne({ code: req.body.discountCode });
+    const discount = await db.discounts.findOne({ code: mongoSanitize(req.body.discountCode) });
     if(!discount){
         res.status(400).json({
             message: 'Discount code is invalid or expired'
@@ -509,7 +508,7 @@ router.get('/product/:id', async (req, res) => {
         reviews,
         images: images,
         relatedProducts,
-        productDescription: stripHtml(product.productDescription),
+        productDescription: sanitize(product.productDescription),
         metaDescription: `${config.cartTitle} - ${product.productTitle}`,
         config: config,
         session: req.session,
@@ -559,6 +558,12 @@ router.post('/product/updatecart', async (req, res, next) => {
     let productQuantity = cartItem.quantity ? cartItem.quantity : 1;
     if(typeof productQuantity === 'string'){
         productQuantity = parseInt(productQuantity);
+    }
+
+    // Don't allow a non-numeric quantity
+    if(typeof productQuantity !== 'number' || !isFinite(productQuantity)){
+        res.status(400).json({ message: 'There was an error updating the cart', totalCartItems: Object.keys(req.session.cart).length });
+        return;
     }
 
     if(productQuantity === 0){
@@ -697,6 +702,13 @@ router.post('/product/addtocart', async (req, res, next) => {
     const config = req.app.config;
     let productQuantity = req.body.productQuantity ? parseInt(req.body.productQuantity) : 1;
     const productComment = req.body.productComment ? req.body.productComment : null;
+
+    // Don't allow a non-numeric quantity
+    if(isNaN(productQuantity)){
+        return res.status(400).json({
+            message: 'Error adding to cart. Please try again.'
+        });
+    }
 
     // If maxQuantity set, ensure the quantity doesn't exceed that value
     if(config.maxQuantity && productQuantity > config.maxQuantity){
@@ -862,12 +874,12 @@ router.post('/product/addreview', async (req, res, next) => {
         }
 
         // Validate inputs
-        if(!req.body.title){
+        if(!req.body.title || typeof req.body.title !== 'string'){
             return res.status(400).json({
                 message: 'Please supply a review title'
             });
         }
-        if(!req.body.description){
+        if(!req.body.description || typeof req.body.description !== 'string'){
             return res.status(400).json({
                 message: 'Please supply a review description'
             });
@@ -879,8 +891,8 @@ router.post('/product/addreview', async (req, res, next) => {
         }
 
         // Sanitize inputs
-        req.body.title = stripHtml(req.body.title);
-        req.body.description = stripHtml(req.body.description);
+        req.body.title = sanitize(req.body.title);
+        req.body.description = sanitize(req.body.description);
 
         // Validate length
         if(req.body.title.length > 50){
@@ -943,7 +955,7 @@ router.get('/search/:searchTerm/:pageNum?', (req, res) => {
     const numberProducts = config.productsPerPage ? config.productsPerPage : 6;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
@@ -996,7 +1008,7 @@ router.get('/category/:cat/:pageNum?', (req, res) => {
     const numberProducts = config.productsPerPage ? config.productsPerPage : 6;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 

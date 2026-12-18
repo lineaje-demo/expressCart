@@ -7,7 +7,8 @@ const {
     convertBool,
     checkboxBool,
     safeParseInt,
-    getImages
+    getImages,
+    safeLunrSearch
 } = require('../lib/common');
 const { indexProducts } = require('../lib/indexing');
 const { validateJson } = require('../lib/schema');
@@ -49,7 +50,7 @@ router.get('/admin/products/filter/:search', restrict, async (req, res, next) =>
     const productsIndex = req.app.productsIndex;
 
     const lunrIdArray = [];
-    productsIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(productsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 
@@ -376,6 +377,14 @@ router.post('/admin/product/update', restrict, checkAccess, async (req, res) => 
 router.post('/admin/product/delete', restrict, checkAccess, async (req, res) => {
     const db = req.app.db;
 
+    // Ensure the product images path stays within the uploads directory
+    const uploadsDir = path.resolve('public/uploads');
+    const productUploadsDir = path.resolve(uploadsDir, String(req.body.productId));
+    if(!productUploadsDir.startsWith(uploadsDir + path.sep)){
+        res.status(400).json({ message: 'Failed to delete product' });
+        return;
+    }
+
     // remove the product
     await db.products.deleteOne({ _id: getId(req.body.productId) }, {});
 
@@ -383,7 +392,7 @@ router.post('/admin/product/delete', restrict, checkAccess, async (req, res) => 
     await db.variants.deleteMany({ product: getId(req.body.productId) }, {});
 
     // delete any images and folder
-    rimraf(`public/uploads/${req.body.productId}`, (err) => {
+    rimraf(productUploadsDir, (err) => {
         if(err){
             console.info(err.stack);
             res.status(400).json({ message: 'Failed to delete product' });
@@ -447,8 +456,14 @@ router.post('/admin/product/deleteimage', restrict, checkAccess, async (req, res
         await db.products.updateOne({ _id: getId(req.body.product_id) }, { $set: { productImages: imageList } }, { multi: false });
         res.status(200).json({ message: 'Image successfully deleted' });
     }else{
-        // remove the image from disk
-        fs.unlink(path.join('public', req.body.productImage), (err) => {
+        // remove the image from disk, keeping the path inside the uploads directory
+        const uploadsDir = path.resolve('public/uploads');
+        const imagePath = path.resolve(path.join('public', String(req.body.productImage)));
+        if(!imagePath.startsWith(uploadsDir + path.sep)){
+            res.status(400).json({ message: 'Image not removed, please try again.' });
+            return;
+        }
+        fs.unlink(imagePath, (err) => {
             if(err){
                 res.status(400).json({ message: 'Image not removed, please try again.' });
             }else{

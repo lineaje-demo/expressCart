@@ -6,7 +6,8 @@ const {
     sendEmail,
     getEmailTemplate,
     clearCustomer,
-    sanitize
+    sanitize,
+    escapeRegExp
 } = require('../lib/common');
 const {
     paginateData
@@ -61,7 +62,7 @@ router.get('/admin/orders/bystatus/:orderstatus', restrict, async (req, res, nex
     }
 
     // case insensitive search
-    const regex = new RegExp(['^', req.params.orderstatus, '$'].join(''), 'i');
+    const regex = new RegExp(['^', escapeRegExp(req.params.orderstatus), '$'].join(''), 'i');
     const orders = await db.orders.find({ orderStatus: regex }).sort({ orderDate: -1 }).limit(10).toArray();
 
     // If API request, return json
@@ -121,7 +122,7 @@ router.get('/admin/order/create', restrict, async (req, res) => {
     });
 });
 
-router.post('/admin/order/create', async (req, res, next) => {
+router.post('/admin/order/create', restrict, async (req, res, next) => {
     const db = req.app.db;
     const config = req.app.config;
 
@@ -130,6 +131,7 @@ router.post('/admin/order/create', async (req, res, next) => {
         res.status(400).json({
             message: 'The cart is empty. You will need to add items to the cart first.'
         });
+        return;
     }
 
     const orderDoc = {
@@ -214,33 +216,37 @@ router.get('/admin/orders/filter/:search', restrict, async (req, res, next) => {
     const searchTerm = req.params.search;
     const ordersIndex = req.app.ordersIndex;
 
-    const lunrIdArray = [];
-    ordersIndex.search(searchTerm).forEach((id) => {
-        lunrIdArray.push(getId(id.ref));
-    });
-
-    // we search on the lunr indexes
-    const orders = await db.orders.find({ _id: { $in: lunrIdArray } }).toArray();
-
-    // If API request, return json
-    if(req.apiAuthenticated){
-        res.status(200).json({
-            orders
+    try{
+        const lunrIdArray = [];
+        safeLunrSearch(ordersIndex, searchTerm).forEach((id) => {
+            lunrIdArray.push(getId(id.ref));
         });
-        return;
-    }
 
-    res.render('orders', {
-        title: 'Order results',
-        orders: orders,
-        admin: true,
-        config: req.app.config,
-        session: req.session,
-        searchTerm: searchTerm,
-        message: clearSessionValue(req.session, 'message'),
-        messageType: clearSessionValue(req.session, 'messageType'),
-        helpers: req.handlebars.helpers
-    });
+        // we search on the lunr indexes
+        const orders = await db.orders.find({ _id: { $in: lunrIdArray } }).toArray();
+
+        // If API request, return json
+        if(req.apiAuthenticated){
+            res.status(200).json({
+                orders
+            });
+            return;
+        }
+
+        res.render('orders', {
+            title: 'Order results',
+            orders: orders,
+            admin: true,
+            config: req.app.config,
+            session: req.session,
+            searchTerm: searchTerm,
+            message: clearSessionValue(req.session, 'message'),
+            messageType: clearSessionValue(req.session, 'messageType'),
+            helpers: req.handlebars.helpers
+        });
+    }catch(ex){
+        next(ex);
+    }
 });
 
 // order product

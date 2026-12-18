@@ -4,7 +4,9 @@ const { getId, clearSessionValue } = require('../lib/common');
 const colors = require('colors');
 const bcrypt = require('bcryptjs');
 const { validateJson } = require('../lib/schema');
+const csrf = require('csurf');
 const router = express.Router();
+const csrfProtection = csrf({ cookie: true });
 
 router.get('/admin/users', restrict, async (req, res) => {
     const db = req.app.db;
@@ -29,7 +31,7 @@ router.get('/admin/users', restrict, async (req, res) => {
 });
 
 // edit user
-router.get('/admin/user/edit/:id', restrict, async (req, res) => {
+router.get('/admin/user/edit/:id', csrfProtection, restrict, async (req, res) => {
     const db = req.app.db;
     const user = await db.users.findOne({ _id: getId(req.params.id) });
 
@@ -68,7 +70,8 @@ router.get('/admin/user/edit/:id', restrict, async (req, res) => {
         message: clearSessionValue(req.session, 'message'),
         messageType: clearSessionValue(req.session, 'messageType'),
         helpers: req.handlebars.helpers,
-        config: req.app.config
+        config: req.app.config,
+        csrfToken: req.csrfToken()
     });
 });
 

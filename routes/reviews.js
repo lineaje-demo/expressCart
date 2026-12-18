@@ -2,7 +2,8 @@ const express = require('express');
 const { restrict, checkAccess } = require('../lib/auth');
 const {
     getId,
-    clearSessionValue
+    clearSessionValue,
+    safeLunrSearch
 } = require('../lib/common');
 const { paginateData } = require('../lib/paginate');
 const router = express.Router();
@@ -38,7 +39,7 @@ router.get('/admin/reviews/filter/:search', restrict, async (req, res, next) => 
     const reviewsIndex = req.app.reviewsIndex;
 
     const lunrIdArray = [];
-    reviewsIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(reviewsIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 

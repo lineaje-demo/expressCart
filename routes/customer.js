@@ -10,7 +10,8 @@ const {
     mongoSanitize,
     sendEmail,
     clearCustomer,
-    sanitize
+    sanitize,
+    safeLunrSearch
 } = require('../lib/common');
 const rateLimit = require('express-rate-limit');
 const { indexCustomers } = require('../lib/indexing');
@@ -367,7 +368,7 @@ router.get('/admin/customers/filter/:search', restrict, async (req, res, next) =
     const customersIndex = req.app.customersIndex;
 
     const lunrIdArray = [];
-    customersIndex.search(searchTerm).forEach((id) => {
+    safeLunrSearch(customersIndex, searchTerm).forEach((id) => {
         lunrIdArray.push(getId(id.ref));
     });
 

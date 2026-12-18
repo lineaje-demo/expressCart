@@ -20,7 +20,8 @@ const {
     allowedMimeType,
     fileSizeLimit,
     checkDirectorySync,
-    sendEmail
+    sendEmail,
+    escapeRegExp
 } = require('../lib/common');
 const {
     getConfig,
@@ -239,7 +240,7 @@ router.get('/admin/settings', csrfProtection, restrict, (req, res) => {
 });
 
 // create API key
-router.post('/admin/createApiKey', restrict, checkAccess, async (req, res) => {
+router.post('/admin/createApiKey', csrfProtection, restrict, checkAccess, async (req, res) => {
     const db = req.app.db;
     const result = await db.users.findOneAndUpdate({
         _id: ObjectId(req.session.userId),
@@ -452,7 +453,7 @@ router.post('/admin/settings/menu/saveOrder', restrict, checkAccess, (req, res) 
 });
 
 // validate the permalink
-router.post('/admin/validatePermalink', async (req, res) => {
+router.post('/admin/validatePermalink', restrict, async (req, res) => {
     // if doc id is provided it checks for permalink in any products other that one provided,
     // else it just checks for any products with that permalink
     const db = req.app.db;
@@ -822,16 +823,16 @@ router.post('/admin/searchall', restrict, async (req, res, next) => {
     }else{
         // String searches
         customerQuery.$or = [
-            { firstName: { $regex: new RegExp(searchValue, 'img') } },
-            { lastName: { $regex: new RegExp(searchValue, 'img') } }
+            { firstName: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } },
+            { lastName: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } }
         ];
         orderQuery.$or = [
-            { orderFirstname: { $regex: new RegExp(searchValue, 'img') } },
-            { orderLastname: { $regex: new RegExp(searchValue, 'img') } }
+            { orderFirstname: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } },
+            { orderLastname: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } }
         ];
         productQuery.$or = [
-            { productTitle: { $regex: new RegExp(searchValue, 'img') } },
-            { productDescription: { $regex: new RegExp(searchValue, 'img') } }
+            { productTitle: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } },
+            { productDescription: { $regex: new RegExp(escapeRegExp(searchValue), 'img') } }
         ];
     }
 
