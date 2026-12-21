@@ -182,7 +182,7 @@ function showNotification(msg, type, reloadPage, redirect){
 
     $('#notify_message').removeClass();
     $('#notify_message').addClass('alert-' + type);
-    $('#notify_message').html(msg);
+    $('#notify_message').text(msg);
     $('#notify_message').slideDown(600).delay(2500).slideUp(600, function(){
         if(redirect){
             window.location = redirect;

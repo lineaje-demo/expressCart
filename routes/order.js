@@ -121,7 +121,7 @@ router.get('/admin/order/create', restrict, async (req, res) => {
     });
 });
 
-router.post('/admin/order/create', async (req, res, next) => {
+router.post('/admin/order/create', restrict, checkAccess, async (req, res, next) => {
     const db = req.app.db;
     const config = req.app.config;
 
@@ -130,6 +130,7 @@ router.post('/admin/order/create', async (req, res, next) => {
         res.status(400).json({
             message: 'The cart is empty. You will need to add items to the cart first.'
         });
+        return;
     }
 
     const orderDoc = {
