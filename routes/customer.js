@@ -15,7 +15,7 @@ const {
 const rateLimit = require('express-rate-limit');
 const { indexCustomers } = require('../lib/indexing');
 const { validateJson } = require('../lib/schema');
-const { restrict } = require('../lib/auth');
+const { restrict, checkAccess } = require('../lib/auth');
 
 const apiLimiter = rateLimit({
     windowMs: 300000, // 5 minutes
@@ -223,7 +223,7 @@ router.post('/customer/update', async (req, res) => {
 });
 
 // Update a customer
-router.post('/admin/customer/update', restrict, async (req, res) => {
+router.post('/admin/customer/update', restrict, checkAccess, async (req, res) => {
     const db = req.app.db;
 
     const customerObj = {
@@ -278,7 +278,7 @@ router.post('/admin/customer/update', restrict, async (req, res) => {
 });
 
 // Delete a customer
-router.delete('/admin/customer', restrict, async (req, res) => {
+router.delete('/admin/customer', restrict, checkAccess, async (req, res) => {
     const db = req.app.db;
 
     // check for existing customer
