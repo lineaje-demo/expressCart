@@ -365,12 +365,14 @@ app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser(config.secretCookie));
 app.use(session({
     resave: true,
-    saveUninitialized: true,
+    saveUninitialized: false,
     secret: config.secretSession,
     cookie: {
         path: '/',
         httpOnly: true,
-        maxAge: 900000
+        maxAge: 900000,
+        secure: 'auto',
+        sameSite: 'lax'
     },
     store: store
 }));
@@ -427,25 +429,6 @@ app.use((req, res, next) => {
 });
 
 // error handlers
-
-// development error handler
-// will print stacktrace
-if(app.get('env') === 'development'){
-    app.use((err, req, res, next) => {
-        console.error(colors.red(err.stack));
-        if(err && err.code === 'EACCES'){
-            res.status(400).json({ message: 'File upload error. Please try again.' });
-            return;
-        }
-        res.status(err.status || 500);
-        res.render('error', {
-            message: err.message,
-            error: err,
-            helpers: handlebars.helpers
-        });
-    });
-}
-
 // production error handler
 // no stacktraces leaked to user
 app.use((err, req, res, next) => {
@@ -459,6 +442,18 @@ app.use((err, req, res, next) => {
         message: err.message,
         error: {},
         helpers: handlebars.helpers
+    }, (renderErr, html) => {
+        if(renderErr){
+            // Never forward a rendering failure to the default Express error
+            // handler, it would print the stack trace to the client when
+            // NODE_ENV is not set. Respond with the sanitized message only.
+            console.error(colors.red(renderErr.stack));
+            if(res.headersSent){
+                return next(renderErr);
+            }
+            return res.type('text/plain').send(err.message);
+        }
+        return res.send(html);
     });
 });
 
