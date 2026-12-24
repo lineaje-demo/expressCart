@@ -103,11 +103,19 @@ router.post('/admin/login_action', async (req, res) => {
     bcrypt.compare(req.body.password, user.userPassword)
         .then((result) => {
             if(result){
-                req.session.user = req.body.email;
-                req.session.usersName = user.usersName;
-                req.session.userId = user._id.toString();
-                req.session.isAdmin = user.isAdmin;
-                res.status(200).json({ message: 'Login successful' });
+                // Regenerate the session on successful login so a session id
+                // fixed before authentication can not be reused afterwards
+                req.session.regenerate((err) => {
+                    if(err){
+                        res.status(400).json({ message: 'Access denied. Check password and try again.' });
+                        return;
+                    }
+                    req.session.user = req.body.email;
+                    req.session.usersName = user.usersName;
+                    req.session.userId = user._id.toString();
+                    req.session.isAdmin = user.isAdmin;
+                    res.status(200).json({ message: 'Login successful' });
+                });
                 return;
             }
             // password is not correct
@@ -142,17 +150,17 @@ router.get('/admin/setup', async (req, res) => {
 router.post('/admin/setup_action', async (req, res) => {
     const db = req.app.db;
 
-    const doc = {
-        usersName: req.body.usersName,
-        userEmail: req.body.userEmail,
-        userPassword: bcrypt.hashSync(req.body.userPassword, 10),
-        isAdmin: true,
-        isOwner: true
-    };
-
     // check for users
     const userCount = await db.users.countDocuments({});
     if(userCount === 0){
+        const doc = {
+            usersName: req.body.usersName,
+            userEmail: req.body.userEmail,
+            userPassword: bcrypt.hashSync(req.body.userPassword, 10),
+            isAdmin: true,
+            isOwner: true
+        };
+
         // email is ok to be used.
         try{
             await db.users.insertOne(doc);
@@ -260,7 +268,7 @@ router.post('/admin/createApiKey', restrict, checkAccess, async (req, res) => {
 });
 
 // settings update
-router.post('/admin/settings/update', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/update', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = updateConfig(req.body);
     if(result === true){
         req.app.config = getConfig();
@@ -412,7 +420,7 @@ router.post('/admin/settings/page/delete', restrict, checkAccess, async (req, re
 });
 
 // new menu item
-router.post('/admin/settings/menu/new', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/new', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = newMenu(req);
     if(result === false){
         res.status(400).json({ message: 'Failed creating menu.' });
@@ -422,7 +430,7 @@ router.post('/admin/settings/menu/new', restrict, checkAccess, (req, res) => {
 });
 
 // update existing menu item
-router.post('/admin/settings/menu/update', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/update', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = updateMenu(req);
     if(result === false){
         res.status(400).json({ message: 'Failed updating menu.' });
@@ -432,7 +440,7 @@ router.post('/admin/settings/menu/update', restrict, checkAccess, (req, res) => 
 });
 
 // delete menu item
-router.post('/admin/settings/menu/delete', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/delete', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = deleteMenu(req, req.body.menuId);
     if(result === false){
         res.status(400).json({ message: 'Failed deleting menu.' });
@@ -442,7 +450,7 @@ router.post('/admin/settings/menu/delete', restrict, checkAccess, (req, res) => 
 });
 
 // We call this via a Ajax call to save the order from the sortable list
-router.post('/admin/settings/menu/saveOrder', restrict, checkAccess, (req, res) => {
+router.post('/admin/settings/menu/saveOrder', csrfProtection, restrict, checkAccess, (req, res) => {
     const result = orderMenu(req, res);
     if(result === false){
         res.status(400).json({ message: 'Failed saving menu order' });
@@ -625,7 +633,7 @@ router.post('/admin/settings/discount/create', csrfProtection, restrict, checkAc
 });
 
 // Delete discount code
-router.delete('/admin/settings/discount/delete', restrict, checkAccess, async (req, res) => {
+router.delete('/admin/settings/discount/delete', csrfProtection, restrict, checkAccess, async (req, res) => {
     const db = req.app.db;
 
     try{
@@ -756,7 +764,7 @@ router.post('/admin/file/upload', restrict, checkAccess, upload.single('uploadFi
 });
 
 // delete a file via ajax request
-router.post('/admin/testEmail', restrict, (req, res) => {
+router.post('/admin/testEmail', csrfProtection, restrict, (req, res) => {
     const config = req.app.config;
     // TODO: Should fix this to properly handle result
     sendEmail(config.emailAddress, 'expressCart test email', 'Your email settings are working');
