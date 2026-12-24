@@ -50,7 +50,7 @@
     "feather-icons": "^4.25.0",
     "glob": "^7.1.5",
     "follow-redirects": "1.16.3",
-    "got": "^10.6.0",
+    "got": "10.7.0",
     "qs": "6.16.3",
     "gulp-less": "^4.0.1",
     "helmet": "^3.21.2",
