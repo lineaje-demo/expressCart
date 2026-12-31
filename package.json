@@ -28,7 +28,7 @@
   "dependencies": {
     "ajv": "^6.10.2",
     "ajv-errors": "^1.0.1",
-    "async": "^2.6.3",
+    "async": "2.6.4-lineaje-09",
     "axios": "0.36.0",
     "badwords-list": "^1.0.0",
     "bcryptjs": "^2.4.3",
